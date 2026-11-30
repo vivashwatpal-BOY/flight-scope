@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FLIGHT SCOPE V2.1 RESTORED</title>
+
+<link href="https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.css" rel="stylesheet">
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: #0b1421;
+    color: white;
+    font-family: Arial, sans-serif;
+}
+
+header {
+    height: 70px;
+    background: #101e30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    gap: 15px;
+}
+
+.logo {
+    font-size: 23px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    white-space: nowrap;
+}
+
+.logo span { color: #ffcc00; }
+
+#search {
+    width: 230px;
+    padding: 11px;
+    background: #20334a;
+    border: 1px solid #425773;
+    border-radius: 5px;
+    color: white;
+}
+
+#layout {
+    display: flex;
+    height: calc(100vh - 70px);
+}
+
+#map {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+}
+
+#sidebar {
+    width: 330px;
+    flex-shrink: 0;
+    padding: 16px;
+    background: #101e30;
+    overflow-y: auto;
+}
+
+.tabs {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 15px;
+}
+
+.tabs button {
+    flex: 1;
+    padding: 10px 4px;
+    background: #20334a;
+    border: 0;
+    color: white;
+    cursor: pointer;
+    border-radius: 4px;
+}
+
+.tabs button.active {
+    background: #ffcc00;
+    color: #101e30;
+    font-weight: bold;
+}
+
+.status {
+    background: #1b3048;
+    padding: 12px;
+    border-radius: 6px;
+    margin-bottom: 15px;
+}
+
+.status h3 {
+    color: #00e58a;
+    margin: 7px 0;
+}
+
+.section {
+    color: #ffcc00;
+    font-size: 17px;
+}
+
+.info {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 0;
+    border-bottom: 1px solid #30435a;
+    font-size: 13px;
+}
+
+.info span:first-child { color: #9db7d4; }
+.info span:last-child { text-align: right; }
+
+.plane-marker {
+    font-size: 27px;
+    color: #ffcc00;
+    text-shadow: 0 0 8px #ffcc00;
+    cursor: pointer;
+    transform-origin: center;
+}
+
+.plane-label {
+    color: white;
+    background: #101e30dd;
+    padding: 3px 5px;
+    border-radius: 3px;
+    font-size: 11px;
+    white-space: nowrap;
+    margin-top: 4px;
+}
+
+.airport-marker {
+    width: 12px;
+    height: 12px;
+    background: #00c8ff;
+    border: 2px solid white;
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 0 8px #00c8ff;
+}
+
+.airport-label {
+    color: #00d9ff;
+    background: #101e30dd;
+    padding: 3px;
+    font-size: 10px;
+    margin-top: 3px;
+}
+
+.profile-card {
+    background: #1b3048;
+    border-radius: 7px;
+    padding: 13px;
+    margin-bottom: 12px;
+    cursor: pointer;
+}
+
+.profile-card:hover {
+    background: #294563;
+}
+
+.profile-card h3 {
+    margin: 5px 0;
+    color: #ffcc00;
+}
+
+.profile-card p {
+    margin: 6px 0;
+    font-size: 13px;
+    color: #b5c9df;
+}
+
+#map-status {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    background: #101e30dd;
+    padding: 9px;
+    font-size: 12px;
+    z-index: 5;
+}
+
+@media(max-width:700px) {
+    #sidebar { width: 240px; }
+    .logo { font-size: 16px; }
+    #search { width: 130px; }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <div class="logo">FLIGHT <span>SCOPE</span></div>
+    <input id="search" placeholder="Search flight, airport, pilot...">
+    <div style="color:#00e58a">● RADAR ONLINE</div>
+</header>
+
+<div id="layout">
+
+    <div id="map"></div>
+
+    <aside id="sidebar">
+
+        <div class="status">
+            <small>NETWORK STATUS</small>
+            <h3>DEMO MODE</h3>
+            <small id="aircraft-count">5 aircraft displayed</small>
+        </div>
+
+        <div class="tabs">
+            <button class="active" data-tab="aircraft" type="button">Aircraft</button>
+            <button data-tab="airports" type="button">Airports</button>
+            <button data-tab="pilots" type="button">Pilots</button>
+        </div>
+
+        <div id="panel"></div>
+
+    </aside>
+
+</div>
+
+<div id="map-status">FLIGHT SCOPE V2.1 | INITIALISING</div>
+
+<script type="module">
+
+import * as maplibregl from
+"https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.mjs";
+
+
+// =================================
+// MAP
+// =================================
+
+const map = new maplibregl.Map({
+    container: "map",
+    style: "https://tiles.openfreemap.org/styles/liberty",
+    center: [78, 25],
+    zoom: 4
+});
+
+map.addControl(new maplibregl.NavigationControl());
+
+
+// =================================
+// AIRCRAFT DATABASE
+// =================================
+
+const aircraft = [
+
+{
+    callsign:"AI2353",
+    model:"Airbus A350",
+    pilot:"AIRINDIAONE-1(ITV)[YT]",
+    altitude:35000,
+    speed:480,
+    lat:28.61,
+    lon:77.20,
+    from:"VIDP",
+    to:"VNKT",
+    duration:100000,
+    route:[[77.20,28.61],[79,28],[81,27.8],[83,27.5],[85.3,27.7]]
+},
+
+{
+    callsign:"IGO1348",
+    model:"Airbus A321neo",
+    pilot:"GeoFS Pilot",
+    altitude:31000,
+    speed:450,
+    lat:30.15,
+    lon:78.03,
+    from:"VIPK",
+    to:"VIDN",
+    duration:75000,
+    route:[[78.03,30.15],[78.5,30],[79,29.5],[79.5,29]]
+},
+
+{
+    callsign:"UAE501",
+    model:"Airbus A380",
+    pilot:"Emirates Pilot",
+    altitude:39000,
+    speed:490,
+    lat:25.25,
+    lon:55.36,
+    from:"OMDB",
+    to:"EGLL",
+    duration:120000,
+    route:[[55.36,25.25],[58,27],[62,30],[66,34]]
+},
+
+{
+    callsign:"BAW117",
+    model:"Boeing 777",
+    pilot:"British Airways Pilot",
+    altitude:36000,
+    speed:470,
+    lat:51.47,
+    lon:-0.45,
+    from:"EGLL",
+    to:"KJFK",
+    duration:110000,
+    route:[[-0.45,51.47],[-5,52],[-10,53],[-15,54]]
+},
+
+{
+    callsign:"QFA12",
+    model:"Boeing 787",
+    pilot:"Qantas Pilot",
+    altitude:37000,
+    speed:460,
+    lat:-33.94,
+    lon:151.17,
+    from:"YSSY",
+    to:"KLAX",
+    duration:115000,
+    route:[[151.17,-33.94],[148,-31],[145,-29],[142,-27]]
+}
+
+];
+
+
+// =================================
+// AIRPORT DATABASE
+// =================================
+
+const airports = [
+{icao:"VIDP",name:"Indira Gandhi International Airport",city:"New Delhi",country:"India",lat:28.5562,lon:77.1000,elevation:777},
+{icao:"VABB",name:"Chhatrapati Shivaji Maharaj International Airport",city:"Mumbai",country:"India",lat:19.0896,lon:72.8656,elevation:39},
+{icao:"VOBL",name:"Kempegowda International Airport",city:"Bengaluru",country:"India",lat:13.1986,lon:77.7066,elevation:3000},
+{icao:"VOMM",name:"Chennai International Airport",city:"Chennai",country:"India",lat:12.9941,lon:80.1709,elevation:52},
+{icao:"VECC",name:"Netaji Subhas Chandra Bose International Airport",city:"Kolkata",country:"India",lat:22.6547,lon:88.4467,elevation:16},
+{icao:"VILK",name:"Chaudhary Charan Singh International Airport",city:"Lucknow",country:"India",lat:26.7606,lon:80.8893,elevation:410},
+{icao:"VNKT",name:"Tribhuvan International Airport",city:"Kathmandu",country:"Nepal",lat:27.6966,lon:85.3591,elevation:4390},
+{icao:"OMDB",name:"Dubai International Airport",city:"Dubai",country:"UAE",lat:25.2532,lon:55.3657,elevation:62},
+{icao:"EGLL",name:"Heathrow Airport",city:"London",country:"United Kingdom",lat:51.4700,lon:-0.4543,elevation:83},
+{icao:"KJFK",name:"John F. Kennedy International Airport",city:"New York",country:"USA",lat:40.6413,lon:-73.7781,elevation:13},
+{icao:"YSSY",name:"Sydney Kingsford Smith Airport",city:"Sydney",country:"Australia",lat:-33.9399,lon:151.1753,elevation:21},
+{icao:"VIDN",name:"Jolly Grant Airport",city:"Dehradun",country:"India",lat:30.1897,lon:78.1803,elevation:1830},
+{icao:"VIPK",name:"Pathankot Airport",city:"Pathankot",country:"India",lat:32.2336,lon:75.6344,elevation:1017},
+{icao:"VAAH",name:"Sardar Vallabhbhai Patel International Airport",city:"Ahmedabad",country:"India",lat:23.0772,lon:72.6347,elevation:189},
+{icao:"VOHS",name:"Rajiv Gandhi International Airport",city:"Hyderabad",country:"India",lat:17.2403,lon:78.4294,elevation:1742},
+{icao:"VOCI",name:"Cochin International Airport",city:"Kochi",country:"India",lat:10.1520,lon:76.4019,elevation:27},
+{icao:"VOGO",name:"Manohar International Airport",city:"Goa",country:"India",lat:15.7443,lon:73.8606,elevation:180},
+{icao:"VOTV",name:"Trivandrum International Airport",city:"Thiruvananthapuram",country:"India",lat:8.4821,lon:76.9201,elevation:15},
+{icao:"VOML",name:"Mangaluru International Airport",city:"Mangaluru",country:"India",lat:12.9613,lon:74.8901,elevation:337},
+{icao:"VEGT",name:"Lokpriya Gopinath Bordoloi International Airport",city:"Guwahati",country:"India",lat:26.1061,lon:91.5859,elevation:162},
+{icao:"VEBS",name:"Biju Patnaik International Airport",city:"Bhubaneswar",country:"India",lat:20.2444,lon:85.8178,elevation:138},
+{icao:"VICG",name:"Shaheed Bhagat Singh International Airport",city:"Chandigarh",country:"India",lat:30.6735,lon:76.7885,elevation:1012},
+{icao:"VIBN",name:"Lal Bahadur Shastri International Airport",city:"Varanasi",country:"India",lat:25.4524,lon:82.8593,elevation:266},
+{icao:"VIGR",name:"Gwalior Airport",city:"Gwalior",country:"India",lat:26.2933,lon:78.2278,elevation:617},
+{icao:"VILH",name:"Leh Kushok Bakula Rimpochee Airport",city:"Leh",country:"India",lat:34.1359,lon:77.5465,elevation:10682},
+{icao:"VANP",name:"Dr. Babasaheb Ambedkar International Airport",city:"Nagpur",country:"India",lat:21.0922,lon:79.0472,elevation:1033},
+{icao:"VABP",name:"Raja Bhoj Airport",city:"Bhopal",country:"India",lat:23.2875,lon:77.3374,elevation:1719},
+{icao:"VAAU",name:"Aurangabad Airport",city:"Aurangabad",country:"India",lat:19.8627,lon:75.3981,elevation:1911},
+{icao:"VARK",name:"Rajkot International Airport",city:"Rajkot",country:"India",lat:22.3092,lon:70.7795,elevation:477},
+{icao:"VAPR",name:"Porbandar Airport",city:"Porbandar",country:"India",lat:21.6487,lon:69.6572,elevation:23},
+{icao:"VAAK",name:"Akola Airport",city:"Akola",country:"India",lat:20.6990,lon:77.0586,elevation:999},
+{icao:"VCRI",name:"Mattala Rajapaksa International Airport",city:"Hambantota",country:"Sri Lanka",lat:6.2845,lon:81.1241,elevation:157},
+{icao:"VCBI",name:"Bandaranaike International Airport",city:"Colombo",country:"Sri Lanka",lat:7.1808,lon:79.8841,elevation:30},
+{icao:"VYYY",name:"Yangon International Airport",city:"Yangon",country:"Myanmar",lat:16.9073,lon:96.1332,elevation:109},
+{icao:"VTBS",name:"Suvarnabhumi Airport",city:"Bangkok",country:"Thailand",lat:13.6811,lon:100.7473,elevation:5},
+{icao:"WSSS",name:"Singapore Changi Airport",city:"Singapore",country:"Singapore",lat:1.3502,lon:103.9940,elevation:22},
+{icao:"WMKK",name:"Kuala Lumpur International Airport",city:"Kuala Lumpur",country:"Malaysia",lat:2.7456,lon:101.7072,elevation:69},
+{icao:"VVTS",name:"Tan Son Nhat International Airport",city:"Ho Chi Minh City",country:"Vietnam",lat:10.8188,lon:106.6520,elevation:33},
+{icao:"RJTT",name:"Tokyo Haneda Airport",city:"Tokyo",country:"Japan",lat:35.5494,lon:139.7798,elevation:35},
+{icao:"RJAA",name:"Narita International Airport",city:"Tokyo",country:"Japan",lat:35.7720,lon:140.3929,elevation:141},
+{icao:"RKSI",name:"Incheon International Airport",city:"Seoul",country:"South Korea",lat:37.4602,lon:126.4407,elevation:23},
+{icao:"ZBAA",name:"Beijing Capital International Airport",city:"Beijing",country:"China",lat:40.0799,lon:116.6031,elevation:116},
+{icao:"ZSPD",name:"Shanghai Pudong International Airport",city:"Shanghai",country:"China",lat:31.1443,lon:121.8083,elevation:13},
+{icao:"OMAA",name:"Zayed International Airport",city:"Abu Dhabi",country:"UAE",lat:24.4330,lon:54.6511,elevation:88},
+{icao:"OTHH",name:"Hamad International Airport",city:"Doha",country:"Qatar",lat:25.2731,lon:51.6081,elevation:13},
+{icao:"OERK",name:"King Khalid International Airport",city:"Riyadh",country:"Saudi Arabia",lat:24.9576,lon:46.6988,elevation:2049},
+{icao:"HECA",name:"Cairo International Airport",city:"Cairo",country:"Egypt",lat:30.1219,lon:31.4056,elevation:382},
+{icao:"FAOR",name:"O. R. Tambo International Airport",city:"Johannesburg",country:"South Africa",lat:-26.1392,lon:28.2460,elevation:5558},
+{icao:"EDDF",name:"Frankfurt Airport",city:"Frankfurt",country:"Germany",lat:50.0379,lon:8.5622,elevation:364},
+{icao:"LFPG",name:"Paris Charles de Gaulle Airport",city:"Paris",country:"France",lat:49.0097,lon:2.5479,elevation:392},
+{icao:"EHAM",name:"Amsterdam Airport Schiphol",city:"Amsterdam",country:"Netherlands",lat:52.3086,lon:4.7639,elevation:-11},
+{icao:"LEMD",name:"Adolfo Suárez Madrid–Barajas Airport",city:"Madrid",country:"Spain",lat:40.4983,lon:-3.5676,elevation:1998},
+{icao:"LIRF",name:"Rome Fiumicino Airport",city:"Rome",country:"Italy",lat:41.8003,lon:12.2389,elevation:13},
+{icao:"EGKK",name:"London Gatwick Airport",city:"London",country:"United Kingdom",lat:51.1537,lon:-0.1821,elevation:203},
+{icao:"KATL",name:"Hartsfield–Jackson Atlanta International Airport",city:"Atlanta",country:"USA",lat:33.6407,lon:-84.4277,elevation:1026},
+{icao:"KLAX",name:"Los Angeles International Airport",city:"Los Angeles",country:"USA",lat:33.9416,lon:-118.4085,elevation:125},
+{icao:"KSFO",name:"San Francisco International Airport",city:"San Francisco",country:"USA",lat:37.6213,lon:-122.3790,elevation:13},
+{icao:"KORD",name:"Chicago O’Hare International Airport",city:"Chicago",country:"USA",lat:41.9742,lon:-87.9073,elevation:672},
+{icao:"CYYZ",name:"Toronto Pearson International Airport",city:"Toronto",country:"Canada",lat:43.6777,lon:-79.6248,elevation:569},
+{icao:"YBBN",name:"Brisbane Airport",city:"Brisbane",country:"Australia",lat:-27.3842,lon:153.1175,elevation:13},
+{icao:"YMML",name:"Melbourne Airport",city:"Melbourne",country:"Australia",lat:-37.6690,lon:144.8410,elevation:434},
+{icao:"NZAA",name:"Auckland Airport",city:"Auckland",country:"New Zealand",lat:-37.0082,lon:174.7850,elevation:23},
+{icao:"EGCC",name:"Manchester Airport",city:"Manchester",country:"United Kingdom",lat:53.3537,lon:-2.2750,elevation:257},
+{icao:"KDEN",name:"Denver International Airport",city:"Denver",country:"USA",lat:39.8561,lon:-104.6737,elevation:5434},
+{icao:"SBGR",name:"São Paulo/Guarulhos International Airport",city:"São Paulo",country:"Brazil",lat:-23.4356,lon:-46.4731,elevation:2459}
+];
+
+
+// =================================
+// PILOT DATABASE
+// =================================
+
+const pilots = [
+
+{
+    username:"AIRINDIAONE-1(ITV)[YT]",
+    id:"FS-001",
+    flights:25,
+    distance:"18,450 km",
+    favourite:"Airbus A350",
+    status:"Active"
+},
+
+{
+    username:"GeoFS Pilot",
+    id:"FS-002",
+    flights:12,
+    distance:"8,200 km",
+    favourite:"Airbus A321neo",
+    status:"Active"
+},
+
+{
+    username:"Emirates Pilot",
+    id:"FS-003",
+    flights:40,
+    distance:"32,100 km",
+    favourite:"Airbus A380",
+    status:"Active"
+},
+
+{
+    username:"British Airways Pilot",
+    id:"FS-004",
+    flights:18,
+    distance:"14,500 km",
+    favourite:"Boeing 777",
+    status:"Active"
+},
+
+{
+    username:"Qantas Pilot",
+    id:"FS-005",
+    flights:31,
+    distance:"26,000 km",
+    favourite:"Boeing 787",
+    status:"Active"
+}
+
+];
+
+
+// =================================
+// SIDEBAR
+// =================================
+
+let currentTab = "aircraft";
+
+window.showTab = function(tab) {
+
+    currentTab = tab;
+
+    document.querySelectorAll(".tabs button").forEach(b => {
+        b.classList.toggle("active", b.dataset.tab === tab);
+    });
+
+    renderPanel();
+};
+
+// Use regular JavaScript click listeners instead of inline HTML handlers.
+document.querySelectorAll(".tabs button").forEach(button => {
+    button.addEventListener("click", () => window.showTab(button.dataset.tab));
+});
+
+
+function renderAircraft(p) {
+
+    document.getElementById("panel").innerHTML = `
+
+    <h3 class="section">AIRCRAFT INFORMATION</h3>
+
+    ${row("Callsign",p.callsign)}
+    ${row("Aircraft",p.model)}
+    ${row("Pilot",p.pilot)}
+    ${row("Altitude",p.altitude.toLocaleString()+" ft")}
+    ${row("Speed",p.speed+" knots")}
+    ${row("Heading",Math.round(p.heading)+"°")}
+    ${row("Latitude",p.lat.toFixed(4))}
+    ${row("Longitude",p.lon.toFixed(4))}
+    ${row("Departure",p.from)}
+    ${row("Destination",p.to)}
+
+    <p style="color:#00e58a;font-size:12px">● Simulated movement active</p>
+    `;
+}
+
+
+function row(label,value) {
+    return `<div class="info"><span>${label}</span><span>${value}</span></div>`;
+}
+
+
+function renderPanel() {
+
+    const panel = document.getElementById("panel");
+
+    if(currentTab === "aircraft") {
+        renderAircraft(selectedAircraft);
+    }
+
+    if(currentTab === "airports") {
+
+        panel.innerHTML = `
+        <h3 class="section">AIRPORT DATABASE</h3>
+        <p>${airports.length} airports in the starter database</p>
+        `;
+
+        airports.forEach(a => {
+
+            panel.innerHTML += `
+            <div class="profile-card" onclick="focusAirport('${a.icao}')">
+                <h3>${a.icao}</h3>
+                <p>${a.name}</p>
+                <p>${a.city}, ${a.country}</p>
+            </div>
+            `;
+
+        });
+
+    }
+
+    if(currentTab === "pilots") {
+
+        panel.innerHTML = `
+        <h3 class="section">PILOT DIRECTORY</h3>
+        <p>${pilots.length} demo pilot profiles</p>
+        `;
+
+        pilots.forEach(p => {
+
+            panel.innerHTML += `
+            <div class="profile-card" role="button" tabindex="0" data-pilot-id="${p.id}" onclick="window.showPilot('${p.id}')">
+                <h3>👨‍✈️ ${p.username}</h3>
+                <p>Pilot ID: ${p.id}</p>
+                <p>Flights: ${p.flights}</p>
+            </div>
+            `;
+
+        });
+
+    }
+
+}
+
+
+let selectedAircraft = aircraft[0];
+
+
+// =================================
+// AIRCRAFT MARKERS
+// =================================
+
+const markers = [];
+
+function bearing(a,b) {
+
+    const lat1 = a[1] * Math.PI/180;
+    const lat2 = b[1] * Math.PI/180;
+    const dLon = (b[0]-a[0])*Math.PI/180;
+
+    const y = Math.sin(dLon)*Math.cos(lat2);
+
+    const x =
+        Math.cos(lat1)*Math.sin(lat2) -
+        Math.sin(lat1)*Math.cos(lat2)*Math.cos(dLon);
+
+    return (Math.atan2(y,x)*180/Math.PI+360)%360;
+}
+
+
+function interpolate(route,t) {
+
+    const segments = route.length-1;
+    const scaled = t*segments;
+    const index = Math.min(Math.floor(scaled),segments-1);
+    const fraction = scaled-index;
+
+    const a = route[index];
+    const b = route[index+1];
+
+    return [
+        a[0]+(b[0]-a[0])*fraction,
+        a[1]+(b[1]-a[1])*fraction
+    ];
+}
+
+
+function makePlane(p) {
+
+    const element = document.createElement("div");
+
+    element.innerHTML = `
+        <div class="plane-marker">✈</div>
+        <div class="plane-label">${p.callsign}</div>
+    `;
+
+    const marker = new maplibregl.Marker({
+        element:element,
+        anchor:"center"
+    })
+    .setLngLat([p.lon,p.lat])
+    .addTo(map);
+
+    element.onclick = () => {
+
+        selectedAircraft = p;
+        currentTab = "aircraft";
+
+        document.querySelectorAll(".tabs button").forEach((b,i) => {
+            b.classList.toggle("active",i===0);
+        });
+
+        renderPanel();
+
+        map.flyTo({
+            center:[p.lon,p.lat],
+            zoom:6
+        });
+
+    };
+
+    markers.push({marker,element,plane:p});
+
+}
+
+
+// =================================
+// AIRPORT MARKERS
+// =================================
+
+function makeAirport(a) {
+
+    const element = document.createElement("div");
+
+    element.innerHTML = `
+        <div class="airport-marker"></div>
+        <div class="airport-label">${a.icao}</div>
+    `;
+
+    new maplibregl.Marker({
+        element:element,
+        anchor:"center"
+    })
+    .setLngLat([a.lon,a.lat])
+    .addTo(map);
+
+    element.onclick = () => focusAirport(a.icao);
+
+}
+
+
+window.focusAirport = function(code) {
+
+    const a = airports.find(x => x.icao===code);
+
+    if(!a) return;
+
+    currentTab = "airports";
+
+    document.querySelectorAll(".tabs button").forEach((b,i) => {
+        b.classList.toggle("active",i===1);
+    });
+
+    document.getElementById("panel").innerHTML = `
+        <h3 class="section">${a.icao}</h3>
+        <h3>${a.name}</h3>
+        ${row("City",a.city)}
+        ${row("Country",a.country)}
+        ${row("Latitude",a.lat)}
+        ${row("Longitude",a.lon)}
+        ${row("Elevation",a.elevation+" ft")}
+    `;
+
+    map.flyTo({
+        center:[a.lon,a.lat],
+        zoom:8
+    });
+
+};
+
+
+// =================================
+// PILOT PROFILES
+// =================================
+
+window.showPilot = function(id) {
+
+    const p = pilots.find(x => x.id===id);
+
+    if(!p) return;
+
+    currentTab = "pilots";
+
+    document.querySelectorAll(".tabs button").forEach((b,i) => {
+        b.classList.toggle("active",i===2);
+    });
+
+    document.getElementById("panel").innerHTML = `
+        <button type="button" onclick="showTab('pilots')" style="padding:8px 10px;background:#20334a;color:white;border:0;border-radius:4px;cursor:pointer;margin-bottom:12px">← BACK TO PILOTS</button>
+        <h3 class="section">PILOT PROFILE</h3>
+
+        <h2>👨‍✈️ ${p.username}</h2>
+
+        ${row("Pilot ID",p.id)}
+        ${row("Status",p.status)}
+        ${row("Flights completed",p.flights)}
+        ${row("Distance flown",p.distance)}
+        ${row("Favourite aircraft",p.favourite)}
+
+        <p style="color:#00e58a">DEMO PROFILE</p>
+    `;
+
+};
+
+
+// =================================
+// AIRCRAFT ANIMATION
+// =================================
+
+const startTime = performance.now();
+
+function animate(now) {
+
+    const elapsed = now-startTime;
+
+    aircraft.forEach((p,i) => {
+
+        const progress =
+            (elapsed % p.duration)/p.duration;
+
+        const position = interpolate(p.route,progress);
+
+        const nextPosition = interpolate(
+            p.route,
+            Math.min(progress+0.001,1)
+        );
+
+        p.lon = position[0];
+        p.lat = position[1];
+
+        p.heading = bearing(position,nextPosition);
+
+        const item = markers[i];
+
+        item.marker.setLngLat(position);
+
+        item.element.querySelector(".plane-marker")
+            .style.transform = `rotate(${p.heading-45}deg)`;
+
+    });
+
+    if(currentTab==="aircraft") {
+        renderAircraft(selectedAircraft);
+    }
+
+    requestAnimationFrame(animate);
+
+}
+
+
+// =================================
+// START EVERYTHING
+// =================================
+
+map.on("load", () => {
+
+    aircraft.forEach(p => {
+
+        p.heading = 0;
+
+        makePlane(p);
+
+        map.addSource("route-"+p.callsign,{
+            type:"geojson",
+            data:{
+                type:"Feature",
+                geometry:{
+                    type:"LineString",
+                    coordinates:p.route
+                }
+            }
+        });
+
+        map.addLayer({
+            id:"route-"+p.callsign,
+            type:"line",
+            source:"route-"+p.callsign,
+            paint:{
+                "line-color":"#ffcc00",
+                "line-width":2,
+                "line-dasharray":[3,3]
+            }
+        });
+
+    });
+
+    airports.forEach(makeAirport);
+
+    renderPanel();
+
+    document.getElementById("map-status").textContent =
+        "FLIGHT SCOPE V2.1 | 5 DEMO AIRCRAFT | "+airports.length+" DEMO AIRPORTS";
+
+    requestAnimationFrame(animate);
+
+});
+
+
+// =================================
+// SEARCH
+// =================================
+
+document.getElementById("search").addEventListener("input",function() {
+
+    const q = this.value.trim().toUpperCase();
+
+    if(!q) return;
+
+    const plane = aircraft.find(p =>
+        p.callsign.toUpperCase().includes(q) ||
+        p.pilot.toUpperCase().includes(q)
+    );
+
+    const airport = airports.find(a =>
+        a.icao.includes(q) ||
+        a.name.toUpperCase().includes(q) ||
+        a.city.toUpperCase().includes(q)
+    );
+
+    const pilot = pilots.find(p =>
+        p.username.toUpperCase().includes(q)
+    );
+
+    if(plane) {
+
+        selectedAircraft=plane;
+
+        showTab("aircraft");
+
+        map.flyTo({
+            center:[plane.lon,plane.lat],
+            zoom:7
+        });
+
+    } else if(airport) {
+
+        focusAirport(airport.icao);
+
+    } else if(pilot) {
+
+        showPilot(pilot.id);
+
+    }
+
+});
+
+</script>
+
+</body>
+</html>
